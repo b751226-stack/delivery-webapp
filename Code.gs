@@ -1,8 +1,9 @@
 /**
- * 한입배달 · Google Apps Script 백엔드 (v1.0)
+ * 한입배달 · Google Apps Script 백엔드 (v1.1)
  * ------------------------------------------------------------
- * 구글 시트에 Orders / Drivers 시트를 자동으로 만들고,
- * 웹앱(JSON / JSONP) API로 주문을 읽고 씁니다.
+ * 배달기사·배차용 앱의 백엔드입니다. 구글 시트에 Orders / Drivers 시트를
+ * 자동으로 만들고, 웹앱(JSON / JSONP) API로 배달 건을 읽고 씁니다.
+ * 금액은 모두 미국 달러(USD) 숫자로 저장됩니다.
  *
  * [배포]  배포 → 새 배포 → 유형: 웹 앱
  *         실행 계정: 나 / 액세스 권한: 모든 사용자  ← 반드시 "모든 사용자"
@@ -20,7 +21,7 @@
  *   POST 본문 JSON {action, payload, id, patch, name} 로도 동일하게 동작
  */
 
-var VERSION = '1.0.0';
+var VERSION = '1.1.0';
 
 var SHEET_ORDERS  = 'Orders';
 var SHEET_DRIVERS = 'Drivers';
@@ -28,7 +29,9 @@ var SHEET_DRIVERS = 'Drivers';
 var ORDER_HEADERS = [
   'id', 'createdAt', 'updatedAt', 'type', 'customerName', 'phone', 'address',
   'items', 'requests', 'payment', 'subtotal', 'deliveryFee', 'total',
-  'status', 'driver', 'memo'
+  'status', 'driver', 'memo',
+  /* v1.1 추가: 기존 시트에는 아래 3칸만 자동으로 덧붙습니다 */
+  'pickedupAt', 'deliveredAt', 'bundleId'
 ];
 var DRIVER_HEADERS = ['name', 'addedAt'];
 
@@ -193,8 +196,10 @@ function ss_() {
 function sheet_(name, headers) {
   var ss = ss_();
   var sh = ss.getSheetByName(name);
+  var created = false;
   if (!sh) {
     sh = ss.insertSheet(name);
+    created = true;
   }
   if (sh.getLastRow() === 0) {
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
@@ -204,6 +209,19 @@ function sheet_(name, headers) {
       .setFontColor('#B33A0E');
     sh.setFrozenRows(1);
     sh.setRowHeight(1, 30);
+    created = true;
+  } else if (!created) {
+    // 기존 시트에 없는 칸(예: pickedupAt, deliveredAt, bundleId)만 오른쪽에 덧붙인다
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    if (lastCol < headers.length) {
+      var have = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
+      var add = headers.slice(lastCol);
+      sh.getRange(1, lastCol + 1, 1, add.length).setValues([add]);
+      sh.getRange(1, lastCol + 1, 1, add.length)
+        .setFontWeight('bold')
+        .setBackground('#FFF1E9')
+        .setFontColor('#B33A0E');
+    }
   }
   return sh;
 }
@@ -251,6 +269,9 @@ function readOrders_() {
     o.requests = String(o.requests || '');
     o.driver = String(o.driver || '');
     o.memo = String(o.memo || '');
+    o.pickedupAt = iso_(o.pickedupAt);
+    o.deliveredAt = iso_(o.deliveredAt);
+    o.bundleId = String(o.bundleId || '');
     out.push(o);
   }
   out.sort(function (a, b) {
@@ -293,7 +314,10 @@ function createOrder_(payload) {
       total: subtotal + fee,
       status: 'received',
       driver: '',
-      memo: ''
+      memo: '',
+      pickedupAt: '',
+      deliveredAt: '',
+      bundleId: clean_(data.bundleId)
     };
 
     // 혹시 같은 번호가 이미 있으면 뒤에 숫자를 붙여 중복을 피한다
@@ -347,6 +371,15 @@ function updateOrder_(id, patch) {
         var value = patch[key];
         if (key === 'status') {
           if (VALID_STATUS.indexOf(value) < 0) throw new Error('허용되지 않은 상태: ' + value);
+          // 상태가 바뀌면 픽업·배달 완료 시각을 기록 (따로 보낸 값이 있으면 그 값을 쓴다)
+          var pcol = head.indexOf('pickedupAt');
+          var dcol = head.indexOf('deliveredAt');
+          if (value === 'pickedup' && pcol >= 0 && !(patch.pickedupAt)) {
+            row[pcol] = new Date().toISOString();
+          }
+          if (value === 'delivered' && dcol >= 0 && !(patch.deliveredAt)) {
+            row[dcol] = new Date().toISOString();
+          }
         } else if (key === 'payment') {
           if (VALID_PAYMENT.indexOf(value) < 0) value = 'cash';
         } else if (key === 'items') {
