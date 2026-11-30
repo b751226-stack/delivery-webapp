@@ -403,11 +403,6 @@ function money(n){
   if(!isFinite(v)) v = 0;
   return '$' + v.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 }
-function money0(n){
-  var v = Number(n);
-  if(!isFinite(v)) v = 0;
-  return '$' + Math.round(v).toLocaleString('en-US');
-}
 function nonNeg(v){
   var n = parseFloat(v);
   if(!isFinite(n) || n < 0) return 0;
@@ -1190,7 +1185,7 @@ function adminHtml(){
 
   '<div class="stats">' +
     '<div class="stat hi"><div class="k">오늘 배달</div><div class="v">' + today.length + '<small>건</small></div></div>' +
-    '<div class="stat"><div class="k">오늘 매출</div><div class="v" style="font-size:16px">' + money0(revenue) + '</div></div>' +
+    '<div class="stat"><div class="k">오늘 매출</div><div class="v" style="font-size:14px">' + money(revenue) + '</div></div>' +
     '<div class="stat"><div class="k">진행 중</div><div class="v">' + active + '<small>건</small></div></div>' +
   '</div>' +
 
